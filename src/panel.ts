@@ -35,6 +35,7 @@ export interface PanelHost {
 
 export class AIditorPanelView extends ItemView {
   private tab: AnnotationStatus = 'active';
+  private lastNotePath: string | null = null;
   private unsubStore: (() => void) | null = null;
 
   constructor(leaf: WorkspaceLeaf, private host: PanelHost) {
@@ -62,9 +63,29 @@ export class AIditorPanelView extends ItemView {
     this.unsubStore = null;
   }
 
+  /**
+   * The note the panel lists. Clicking inside the panel makes the panel the
+   * active leaf, so the active Markdown view alone would go null on every
+   * click and the list would vanish (issue #8). The last note seen stays the
+   * panel's note while it is still open in some Markdown leaf.
+   */
   private activeNotePath(): string | null {
     const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-    return view?.file?.path ?? null;
+    if (view?.file) {
+      this.lastNotePath = view.file.path;
+      return this.lastNotePath;
+    }
+    if (this.lastNotePath && this.leafForNote(this.lastNotePath)) return this.lastNotePath;
+    this.lastNotePath = null;
+    return null;
+  }
+
+  /** A Markdown leaf already showing the note, so focusing it reuses the tab. */
+  private leafForNote(path: string): WorkspaceLeaf | null {
+    for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
+      if (leaf.view instanceof MarkdownView && leaf.view.file?.path === path) return leaf;
+    }
+    return null;
   }
 
   render(): void {
@@ -181,9 +202,14 @@ export class AIditorPanelView extends ItemView {
   private async openAndFocus(a: Annotation, anchorEl: HTMLElement): Promise<void> {
     const file = this.app.vault.getFileByPath(a.notePath);
     if (file) {
-      const leaf = this.app.workspace.getLeaf(false);
-      await leaf.openFile(file);
-      const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+      let leaf = this.leafForNote(file.path);
+      if (!leaf) {
+        leaf = this.app.workspace.getLeaf(false);
+        await leaf.openFile(file);
+      }
+      // Hand focus back to the note: the click left it on the panel.
+      this.app.workspace.setActiveLeaf(leaf, { focus: true });
+      const view = leaf.view instanceof MarkdownView ? leaf.view : null;
       const lineIdx = findLineForBlockId(view?.editor.getValue() ?? '', a.blockId);
       if (view && lineIdx !== null) {
         view.editor.setCursor({ line: lineIdx, ch: 0 });
