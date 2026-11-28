@@ -200,6 +200,10 @@ export class AIditorPanelView extends ItemView {
   }
 
   private async openAndFocus(a: Annotation, anchorEl: HTMLElement): Promise<void> {
+    // Measured first: focusing the note fires active-leaf-change, the panel
+    // re-renders and this item leaves the DOM (a detached rect is all zeros,
+    // which would pin the popover to the window's top-left corner).
+    const rect = anchorEl.getBoundingClientRect();
     const file = this.app.vault.getFileByPath(a.notePath);
     if (file) {
       let leaf = this.leafForNote(file.path);
@@ -216,7 +220,6 @@ export class AIditorPanelView extends ItemView {
         view.editor.scrollIntoView({ from: { line: lineIdx, ch: 0 }, to: { line: lineIdx, ch: 0 } }, true);
       }
     }
-    const rect = anchorEl.getBoundingClientRect();
     this.host.openPopover(a.id, { getBoundingClientRect: () => rect });
   }
 }
